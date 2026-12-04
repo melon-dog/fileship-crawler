@@ -1,0 +1,90 @@
+name: Re-fetch failed CIDs
+
+on:
+  push:
+    branches: [main]
+
+concurrency:
+  group: re-fetch-failed-cids
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+jobs:
+  re-fetch-failed-cids:
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout Repository
+        uses: actions/checkout@v7
+
+      - name: Restore cache for successful_cids.json
+        uses: actions/cache@v6
+        with:
+          key: successful-cids-${{ github.run_id }}
+          restore-keys: |
+            successful-cids-
+          path: successful_cids.json
+
+      - name: Ensure successful_cids.json exists
+        run: |
+          if [ ! -f successful_cids.json ]; then
+            echo '[]' > successful_cids.json
+          fi
+
+      - name: RE-FETCH
+        env:
+          MAX_REQUESTS: 512
+          MAX_PARALLEL: 16
+        run: |
+          mapfile -t all_cids < <(jq -r 'keys[]' src/data/crawler_errors.json)
+          mapfile -t done_cids < <(jq -r '.[]' successful_cids.json)
+          declare -A exists
+          for cid in "${done_cids[@]}"; do exists["$cid"]=1; done
+
+          to_fetch=()
+          for cid in "${all_cids[@]}"; do
+            [[ -z "${exists[$cid]}" ]] && to_fetch+=("$cid")
+          done
+
+          if [ ${#to_fetch[@]} -eq 0 ]; then
+            echo -e "\033[32mNo new CIDs to fetch\033[0m"
+            exit 0
+          fi
+
+          if [ ${#to_fetch[@]} -gt "$MAX_REQUESTS" ]; then
+            to_fetch=("${to_fetch[@]:0:$MAX_REQUESTS}")
+            echo "Limiting total requests to $MAX_REQUESTS"
+          fi
+
+          printf "%s\n" "${to_fetch[@]}" > pending_cids.txt
+
+          cat pending_cids.txt | xargs -P "$MAX_PARALLEL" -I {} bash -c '
+            cid="$1"
+            url="https://ipfs.fileship.xyz/$cid"
+            status=$(curl -s --retry 0 --retry-delay 10 --max-time 10 \
+                     -A "github" -w "%{http_code}" -o /dev/null "$url")
+
+            if [[ "$status" =~ ^[0-9]{3}$ && "$status" -ge 200 && "$status" -lt 400 ]]; then
+              echo "$cid"
+              echo -e "\033[32m🟢 $status | CID: $cid\033[0m" >&2
+            else
+              >&2 echo "$([[ "$status" == "000" ]] && echo -e "\033[31m🔴 $status | CID: $cid\033[0m" || echo -e "\033[33m🟠 $status | CID: $cid\033[0m")"
+            fi
+          ' _ {} > new_success_list.txt 2> fetch_errors.log
+
+          if [ -s new_success_list.txt ]; then
+            sed -i '/^$/d' new_success_list.txt
+            jq -R -s 'split("\n") | map(select(. != ""))' new_success_list.txt > new_success.json
+            jq -s 'add | unique' successful_cids.json new_success.json > updated_successful.json
+            mv updated_successful.json successful_cids.json
+          fi
+
+          cat fetch_errors.log
+
+      - name: Save cache for successful_cids.json
+        uses: actions/cache@v6
+        with:
+          key: successful-cids-${{ github.run_id }}
+          path: successful_cids.json

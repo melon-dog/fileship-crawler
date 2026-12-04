@@ -1,0 +1,30 @@
+# Environment
+.env
+*.env
+!.env.example
+
+# Python
+__pycache__/
+*/__pycache__/
+.venv/
+venv/
+.pytest_cache/
+.coverage
+
+# Lock and temporary files
+*.tmp
+*.lock
+
+# OS / editor
+.DS_Store
+
+# Local workflow artifacts
+successful_cids.json
+pending_cids.txt
+new_success_list.txt
+new_success.json
+updated_successful.json
+fetch_errors.log
+
+# Script output
+src/crawler_check_lost_cids_OUTPUT.json
