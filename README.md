@@ -88,7 +88,7 @@ Runtime constants live in `src/config.py`:
 | Setting | Value |
 |---|---|
 | IPFS gateway | `https://ipfs.fileship.xyz/` |
-| TzKT batch size | 37 tokens per request |
+| TzKT batch size | 101 tokens per request |
 | TzKT / objkt request timeout | 10 seconds |
 | Error retry interval | 11 hours |
 | Max retries per CID | 10 |
